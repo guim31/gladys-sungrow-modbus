@@ -273,7 +273,7 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
   0x7FFFFFFF (S32, compteur déconnecté) → `null`, jamais publié. Source : la table de
   mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant (MIT), qui documente chaque registre.
 - Identité 4989-5000 (série sur 10 mots, code de type à 4999) : hybride si le code est dans la table SH ou en
-  0x0Dxx/0x0Exx, sinon SG. Hybride : blocs 5002-5020 et 12999-13046 ; SG : 5002-5037, compteur 5082-5103 s'il
+  0x0Dxx/0x0Exx, sinon SG. Hybride : blocs 5002-5020 et 12999-13046 ; SG : 5002-5037, compteur 5082-5099 s'il
   a compté quelque chose (sans compteur, un SG répond des zéros), total précis 5143 (0,1 kWh) s'il concorde
   avec 5003 (kWh entiers).
 - **Batterie** : présente si la santé (13023) ou la tension (13019) se lit. Puissance 13021 = **magnitude**
@@ -284,8 +284,13 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Réseau d'un hybride : 13009 (S32, positif = injection). Maison : 13007. Sur un SG avec compteur, maison =
   puissance AC (5030) − puissance compteur (5082).
 - Un SG en veille garde la température à 0 : 0,0 °C sans puissance PV = pas de lecture.
-- **Compteurs cumulés** : 0 n'est jamais publié, et une valeur plus basse que la précédente est sautée
-  (garde en mémoire dans `app.js`).
+- **Compteurs cumulés** : 0 n'est jamais publié, une valeur plus basse que la précédente est sautée (garde en
+  mémoire dans `app.js`), et une valeur au-delà du plafond (1 000 000 kWh pour un hybride, 10⁸ pour un SG) est
+  `null` : un SH-RS en P067 répond 0xFFFF en mot fort du compteur de charge (429 494 295 kWh), qui sinon
+  bloquerait la garde jusqu'au redémarrage.
+- Charge maison négative (bit 0x80 de 13000) : non publiée. Batterie ou compteur apparus après la détection :
+  nouvelle identification, une fois par heure au plus. Un numéro de série lu vide à une détection ne change pas
+  les identifiants (on garde celui d'avant).
 - Simulateur pymodbus 3.8 (vérification en conteneur) : un unit id inconnu reçoit **0x80 / 0x0B** (code de
   fonction générique), pas 0x84 / 0x0B ; le client prend donc toute réponse au bit 0x80 pour une exception.
 - Un Sungrow accepte très peu de clients Modbus et met ~90 s à s'en remettre : une seule connexion gardée

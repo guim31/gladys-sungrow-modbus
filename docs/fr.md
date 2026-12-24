@@ -64,7 +64,8 @@ plus bas qu'avant (un aléa) est ignoré.
 
 ## Scènes
 
-Cartes de l'éditeur de scènes, sous **Intégrations** :
+Cartes de l'éditeur de scènes, sous **Intégrations** (choisissez-y l'onduleur,
+pas la batterie) :
 
 - **L'onduleur Sungrow passe en défaut** (déclencheur) : l'onduleur passe à
   l'état défaut ou défaut de communication. Les actions suivantes peuvent

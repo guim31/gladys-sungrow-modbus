@@ -33,7 +33,7 @@ export const BLOCKS = {
   hybridPv: { address: 5002, count: 19 }, // 5002-5020
   stringPv: { address: 5002, count: 36 }, // 5002-5037
   hybridEnergy: { address: 12999, count: 48 }, // 12999-13046
-  stringMeter: { address: 5082, count: 22 }, // 5082-5103
+  stringMeter: { address: 5082, count: 18 }, // 5082-5099
   stringPreciseTotal: { address: 5143, count: 2 }, // 5143-5144
 };
 
@@ -119,6 +119,8 @@ export const STATES = {
   0x2501: 'restarting',
   0x4000: 'external_ems',
   0x4001: 'emergency_charging',
+  0x2000: 'open_loop',
+  0x1800: 'station_building',
 };
 
 /** The states that mean the inverter is producing (or able to). */
@@ -186,6 +188,19 @@ export function block(start, words) {
   return { u16, s16, u32, s32, text };
 }
 
+/**
+ * Plausibility ceilings of the lifetime counters, in kWh (mkaiser's model.py):
+ * an SH-RS on SUNSTONE-H_B000.V002.P067 answers 0xFFFF for the high word of
+ * its battery charge counter, 429 494 295.3 kWh, which no house reaches.
+ */
+export const COUNTER_CEILING_KWH = { hybrid: 1_000_000, string: 100_000_000 };
+
+/** A lifetime counter (U32) in kWh, null beyond the ceiling of its family. */
+function counter(b, address, factor, family) {
+  const kwh = scaled(b.u32(address), factor);
+  return kwh === null || kwh > COUNTER_CEILING_KWH[family] ? null : kwh;
+}
+
 /** A scaled value, without the float noise of the multiplication (452.40000000000003). */
 const scaled = (value, factor) => (value === null ? null : Number((value * factor).toFixed(3)));
 
@@ -242,6 +257,13 @@ export function batteryMagnitude(raw) {
 
 // --- Readings ---------------------------------------------------------------------
 
+/** Whether the energy block shows a battery: without one, 0 or 0xFFFF everywhere. */
+function batteryPresent(energy) {
+  const health = energy.u16(REG.batteryHealth);
+  const voltage = energy.u16(REG.batteryVoltage);
+  return (health !== null && health > 0 && health <= 1000) || (voltage !== null && voltage > 0);
+}
+
 function readHybrid(pv, energy, layout) {
   const flow = energy.u16(REG.powerFlow);
   const exportW = energy.s32(REG.exportPower);
@@ -252,15 +274,19 @@ function readHybrid(pv, energy, layout) {
     pvPower: pv.u32(REG.dcPower),
     temperature: temperatureOf(pv),
     todayKwh: scaled(energy.u16(REG.dailyPv), 0.1),
-    totalKwh: scaled(energy.u32(REG.totalPv), 0.1),
+    totalKwh: counter(energy, REG.totalPv, 0.1, FAMILY.hybrid),
     gridExportW: exportW === null ? null : Math.max(exportW, 0),
     gridImportW: exportW === null ? null : Math.max(-exportW, 0),
-    houseW: loadW === null ? null : Math.max(loadW, 0),
-    importTotalKwh: scaled(energy.u32(REG.totalImport), 0.1),
-    exportTotalKwh: scaled(energy.u32(REG.totalExport), 0.1),
+    // A negative load (power flow bit 0x80) is no house consumption: not published.
+    houseW: loadW === null || loadW < 0 ? null : loadW,
+    importTotalKwh: counter(energy, REG.totalImport, 0.1, FAMILY.hybrid),
+    exportTotalKwh: counter(energy, REG.totalExport, 0.1, FAMILY.hybrid),
     importTodayKwh: scaled(energy.u16(REG.dailyImport), 0.1),
     exportTodayKwh: scaled(energy.u16(REG.dailyExport), 0.1),
     battery: null,
+    // What the inverter shows now: a battery or a meter that appears later
+    // than the layout was found asks for a new scan (src/app.js).
+    seen: { battery: batteryPresent(energy), grid: exportW !== null },
   };
   if (layout.has.battery) {
     const magnitude = batteryMagnitude(energy.u16(REG.batteryPower));
@@ -277,8 +303,8 @@ function readHybrid(pv, energy, layout) {
       health: health === null || health === 0 || health > 1000 ? null : health / 10,
       temperature: scaled(energy.s16(REG.batteryTemperature), 0.1),
       voltage: scaled(energy.u16(REG.batteryVoltage), 0.1),
-      chargeTotalKwh: scaled(energy.u32(REG.totalCharge), 0.1),
-      dischargeTotalKwh: scaled(energy.u32(REG.totalDischarge), 0.1),
+      chargeTotalKwh: counter(energy, REG.totalCharge, 0.1, FAMILY.hybrid),
+      dischargeTotalKwh: counter(energy, REG.totalDischarge, 0.1, FAMILY.hybrid),
       chargeTodayKwh: scaled(energy.u16(REG.dailyCharge), 0.1),
       dischargeTodayKwh: scaled(energy.u16(REG.dailyDischarge), 0.1),
     };
@@ -295,13 +321,15 @@ function readString(pv, meter, precise) {
     pvPower: pv.u32(REG.dcPower),
     temperature: temperatureOf(pv),
     todayKwh: scaled(pv.u16(REG.dailyOutput), 0.1),
-    totalKwh: precise ? scaled(precise.u32(REG.preciseTotal), 0.1) : pv.u32(REG.totalOutput),
+    totalKwh: precise
+      ? counter(precise, REG.preciseTotal, 0.1, FAMILY.string)
+      : counter(pv, REG.totalOutput, 1, FAMILY.string),
     gridExportW: meterW === null ? null : Math.max(meterW, 0),
     gridImportW: meterW === null ? null : Math.max(-meterW, 0),
     // The house takes what the inverter makes, minus what goes to the grid.
     houseW: meterW === null || acPower === null ? null : Math.max(acPower - meterW, 0),
-    importTotalKwh: meter ? scaled(meter.u32(REG.meterTotalImport), 0.1) : null,
-    exportTotalKwh: meter ? scaled(meter.u32(REG.meterTotalExport), 0.1) : null,
+    importTotalKwh: meter ? counter(meter, REG.meterTotalImport, 0.1, FAMILY.string) : null,
+    exportTotalKwh: meter ? counter(meter, REG.meterTotalExport, 0.1, FAMILY.string) : null,
     importTodayKwh: meter ? scaled(meter.u32(REG.meterDailyImport), 0.1) : null,
     exportTodayKwh: meter ? scaled(meter.u32(REG.meterDailyExport), 0.1) : null,
     battery: null,
@@ -361,12 +389,9 @@ export async function scanLayout(client) {
   if (family === FAMILY.hybrid) {
     const pv = await readBlock(client, BLOCKS.hybridPv);
     const energy = await readBlock(client, BLOCKS.hybridEnergy);
-    const health = energy.u16(REG.batteryHealth);
-    const voltage = energy.u16(REG.batteryVoltage);
-    // Without a battery the inverter answers 0 or 0xFFFF for all of these
-    // (diagnoses of SH10RT cluster slaves without one).
-    layout.has.battery =
-      (health !== null && health > 0 && health <= 1000) || (voltage !== null && voltage > 0);
+    // Without a battery the inverter answers 0 or 0xFFFF for its health and
+    // voltage (diagnoses of SH10RT cluster slaves without one).
+    layout.has.battery = batteryPresent(energy);
     // A hybrid always has its meter; 0x7FFFFFFF means it is disconnected.
     layout.has.grid = energy.s32(REG.exportPower) !== null;
     return { layout, reading: readHybrid(pv, energy, layout) };

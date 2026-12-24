@@ -176,7 +176,7 @@ test('SG with a smart meter: grid powers and indexes, house consumption derived'
   assert.equal(reading.houseW, 1176 + 300); // AC output + grid
   assert.equal(reading.importTotalKwh, 1234.5);
   assert.equal(reading.exportTotalKwh, 678.9);
-  assert.deepEqual(requests(cycleRequests), ['4:5002+36', '4:5082+22', '4:5143+2']);
+  assert.deepEqual(requests(cycleRequests), ['4:5002+36', '4:5082+18', '4:5143+2']);
 });
 
 test('SG without the precise counter: whole kWh from 5004', async () => {
@@ -201,4 +201,18 @@ test('nothing at that unit id: a gateway exception, or an empty identity', async
     scan(patch(loadImage('shCharging'), { 4995: null })),
     (err) => err instanceof SungrowError,
   );
+});
+
+test('a lifetime counter beyond any house (broken high word) reads as nothing', async () => {
+  // SUNSTONE-H P067: 0xFFFF as the high word of the battery charge counter.
+  const image = patch(loadImage('shDischarging'), { 13041: 0xffff });
+  const { reading } = await scan(image);
+  assert.equal(reading.battery.chargeTotalKwh, null);
+  assert.equal(reading.battery.dischargeTotalKwh, 5185.3);
+});
+
+test('a negative house load (power flow bit 0x80) is not a consumption', async () => {
+  const image = patch(loadImage('shCharging'), { ...u32(13007, -1065), 13000: 0xa3 });
+  const { reading } = await scan(image);
+  assert.equal(reading.houseW, null);
 });

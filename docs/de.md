@@ -64,7 +64,8 @@ Gesamtzähler, der niedriger als zuvor gelesen wird (ein Ausreißer), wird
 
 ## Szenen
 
-Karten im Szenen-Editor, unter **Integrationen**:
+Karten im Szenen-Editor, unter **Integrationen** (wähle darin den
+Wechselrichter, nicht die Batterie):
 
 - **Sungrow-Wechselrichter geht in Störung** (Auslöser) — der Wechselrichter
   wechselt in den Zustand Störung oder Kommunikationsstörung. Die nächsten

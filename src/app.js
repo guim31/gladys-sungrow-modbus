@@ -44,6 +44,7 @@ export const HEARTBEAT_MS = 6 * 60 * 60 * 1000;
 const STORE_KEY = 'inverter';
 // The widget content follows the states: one nudge a minute at most.
 const WIDGET_NUDGE_MS = 60 * 1000;
+const RESCAN_GAP_MS = 60 * 60 * 1000;
 
 /** The fault states active in a reading (scene trigger keys). */
 export function faultKeys(reading) {
@@ -118,6 +119,7 @@ export function createApp({
   let publishError = null;
   let lastStatus = null;
   let lastNudgeAt = -Infinity;
+  let lastRescanAt = -Infinity;
   let timer = null;
   let stopped = false;
   let running = null; // the read in progress
@@ -293,6 +295,11 @@ export function createApp({
       return found.reading; // the configuration changed meanwhile: dropped by readOnce
     }
     const previous = layout;
+    // The serial number makes the external ids: one that reads empty on one
+    // scan and not on another (a dongle answering zeros) must not change them.
+    if (previous && (previous.identity.serial === '' || found.layout.identity.serial === '')) {
+      found.layout.identity.serial = previous.identity.serial;
+    }
     layout = found.layout;
     const { identity } = layout;
     if (
@@ -317,6 +324,9 @@ export function createApp({
 
   /** One read of the inverter (discovery first when the map is not known). */
   async function readOnce({ rescan = false } = {}) {
+    if (!client) {
+      return; // queued before the address was emptied
+    }
     const startedFor = generation;
     lastAttemptAt = now();
     try {
@@ -369,6 +379,19 @@ export function createApp({
       return;
     }
     await read().catch(() => {});
+    // A battery or a meter that answers now but not at the scan: scan again
+    // (once an hour at most), so its features appear.
+    const seen = reading?.seen;
+    if (
+      layout &&
+      seen &&
+      ((seen.battery && !layout.has.battery) || (seen.grid && !layout.has.grid)) &&
+      now() - lastRescanAt >= RESCAN_GAP_MS
+    ) {
+      lastRescanAt = now();
+      logger.info('A battery or a meter answers now: identifying the inverter again');
+      await read({ rescan: true }).catch(() => {});
+    }
     nudgeWidget();
   }
 

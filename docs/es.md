@@ -64,7 +64,8 @@ lee más bajo que antes (una anomalía) se ignora.
 
 ## Escenas
 
-Tarjetas del editor de escenas, en **Integraciones**:
+Tarjetas del editor de escenas, en **Integraciones** (elija en ellas el
+inversor, no la batería):
 
 - **El inversor Sungrow entra en fallo** (disparador): el inversor pasa al
   estado de fallo o de fallo de comunicación. Las acciones siguientes pueden

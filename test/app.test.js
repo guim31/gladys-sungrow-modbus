@@ -446,3 +446,39 @@ test('a new address saved during a read is read at once, not at the next cycle',
     await world.stop();
   }
 });
+
+test('a battery that answers after the scan is found again, its device published', async () => {
+  const now = fakeNow();
+  const noBattery = patch(loadImage('shCharging'), { 13019: 0, 13023: 0 });
+  const world = await createWorld({ now, image: noBattery });
+  try {
+    assert.equal(world.battery, undefined);
+    world.load('shCharging');
+    now.advance(30000);
+    await world.app.cycle();
+    assert.equal(world.battery?.external_id, BATTERY_ID);
+    // Not again within the hour.
+    const scans = world.server.requests.filter((r) => r.address === 4989).length;
+    world.load(noBattery);
+    now.advance(30000);
+    await world.app.cycle();
+    assert.equal(world.server.requests.filter((r) => r.address === 4989).length, scans);
+  } finally {
+    await world.stop();
+  }
+});
+
+test('a serial number that reads empty on a later scan keeps the external ids', async () => {
+  const world = await createWorld();
+  try {
+    const blank = patch(
+      loadImage('shCharging'),
+      Object.fromEntries([...Array(10).keys()].map((i) => [4989 + i, 0])),
+    );
+    world.load(blank);
+    await world.fake.scanRequest();
+    assert.equal(world.device.external_id, ID);
+  } finally {
+    await world.stop();
+  }
+});

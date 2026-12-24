@@ -57,7 +57,8 @@ than before (a glitch) is skipped.
 
 ## Scenes
 
-Cards in the scene editor, under **Integrations**:
+Cards in the scene editor, under **Integrations** (pick the inverter in them,
+not the battery):
 
 - **Sungrow inverter goes into fault** (trigger) — the inverter enters the
   fault or communication fault state. The next actions can use the fault key

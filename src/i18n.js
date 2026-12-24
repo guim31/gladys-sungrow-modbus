@@ -247,6 +247,18 @@ export const STATE_TEXTS = {
     de: 'Von einem Energiemanager gesteuert',
     es: 'Gestionado por un gestor de energía',
   },
+  open_loop: {
+    en: 'Open loop',
+    fr: 'Boucle ouverte',
+    de: 'Offener Regelkreis',
+    es: 'Lazo abierto',
+  },
+  station_building: {
+    en: 'Commissioning',
+    fr: 'Mise en service',
+    de: 'Inbetriebnahme',
+    es: 'Puesta en servicio',
+  },
   emergency_charging: {
     en: 'Emergency charging',
     fr: "Charge d'urgence",

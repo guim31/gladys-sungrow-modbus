@@ -31,16 +31,22 @@ pushing.
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+index.js                          SDK wiring only: createApp(), register(), connect()
+src/app.js                        handlers, refresh timer, status, badges, widget nudge, counter guard
+src/modbus.js                     Modbus TCP client (input registers, one connection, retries, timeouts)
+src/sungrow.js                    Sungrow register map: scanLayout() identifies, readValues() reads
+src/models.js                     model names by device type code (generated from mkaiser's tables)
+src/devices.js                    the Gladys devices (inverter, battery) and their states
+src/triggers.js                   scene triggers (fault state, unreachable, reachable)
+src/scenes.js                     scene action read_inverter
+src/widgets.js                    the sungrow_overview widget content
+src/i18n.js                       every user-facing text, in en/fr/de/es
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
+src/store.js, src/issues.js       /data JSON store; one log line per failure and recovery
 gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
+test/                             node --test: fake Gladys + fake Modbus server (test/helpers)
+test/fixtures/sungrow/            input registers of real SH and SG inverters (mkaiser's diagnoses)
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 
@@ -259,3 +265,38 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## Sungrow Modbus (cette intégration)
+
+- **Registres d'entrée (fonction 4)**, adresses « fil » = numéro de la doc Sungrow moins 1 (doc 5000 → 4999).
+  Mots de 32 bits **poids faible en premier**. Absence de valeur : 0xFFFF (U16), 0x7FFF (S16), 0xFFFFFFFF (U32),
+  0x7FFFFFFF (S32, compteur déconnecté) → `null`, jamais publié. Source : la table de
+  mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant (MIT), qui documente chaque registre.
+- Identité 4989-5000 (série sur 10 mots, code de type à 4999) : hybride si le code est dans la table SH ou en
+  0x0Dxx/0x0Exx, sinon SG. Hybride : blocs 5002-5020 et 12999-13046 ; SG : 5002-5037, compteur 5082-5099 s'il
+  a compté quelque chose (sans compteur, un SG répond des zéros), total précis 5143 (0,1 kWh) s'il concorde
+  avec 5003 (kWh entiers).
+- **Batterie** : présente si la santé (13023) ou la tension (13019) se lit. Puissance 13021 = **magnitude**
+  (certains micrologiciels l'écrivent en complément à deux : 62365 = 3171 W) ; le sens vient des bits de 13000
+  (0x02 charge, 0x04 décharge), comme evcc. 5213 (signé) n'est pas lu : refusé sur certains ports LAN.
+- **Le WiNet-S réencode l'état** (0x0040 → 0x0000, 0x0080 → 0x8100) : la table `STATES` a les deux. Il ne
+  transmet ni l'historique (6100+) ni certaines versions : non utilisés.
+- Réseau d'un hybride : 13009 (S32, positif = injection). Maison : 13007. Sur un SG avec compteur, maison =
+  puissance AC (5030) − puissance compteur (5082).
+- Un SG en veille garde la température à 0 : 0,0 °C sans puissance PV = pas de lecture.
+- **Compteurs cumulés** : 0 n'est jamais publié, une valeur plus basse que la précédente est sautée (garde en
+  mémoire dans `app.js`), et une valeur au-delà du plafond (1 000 000 kWh pour un hybride, 10⁸ pour un SG) est
+  `null` : un SH-RS en P067 répond 0xFFFF en mot fort du compteur de charge (429 494 295 kWh), qui sinon
+  bloquerait la garde jusqu'au redémarrage.
+- Charge maison négative (bit 0x80 de 13000) : non publiée. Batterie ou compteur apparus après la détection :
+  nouvelle identification, une fois par heure au plus. Un numéro de série lu vide à une détection ne change pas
+  les identifiants (on garde celui d'avant).
+- Simulateur pymodbus 3.8 (vérification en conteneur) : un unit id inconnu reçoit **0x80 / 0x0B** (code de
+  fonction générique), pas 0x84 / 0x0B ; le client prend donc toute réponse au bit 0x80 pour une exception.
+- Un Sungrow accepte très peu de clients Modbus et met ~90 s à s'en remettre : une seule connexion gardée
+  ouverte, 10 s au plus vite. Mauvais unit id : exception 11 ou code de type nul → message dédié.
+- Santé de la batterie en `maintenance/life-remaining` (pas de type « SOH » dans Gladys) ; grid-sensor,
+  battery-storage et maintenance demandent Gladys **5.2.0**.
+- Fixtures : diagnostics publiés chez mkaiser (SH10RS et SH15T via WiNet-S, SH10RT sur LAN avec et sans
+  batterie, SG15RT-P2 et SG15RT), numéros de série inventés. Aucun SG avec compteur publié : ce chemin est
+  testé sur des valeurs simulées.

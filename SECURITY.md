@@ -30,6 +30,14 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+The integration stores in `/data` the layout of the inverter (its model,
+serial number, and whether it has a battery and a meter). It holds no secret:
+Modbus TCP has no authentication. It only opens a TCP connection to the
+address set by the user (the WiNet-S dongle or the inverter, port 502 by
+default), on the local network, reads input registers, and never writes to
+the inverter.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+and the inverter, its WiNet-S dongle, their firmware and their Modbus TCP
+service.

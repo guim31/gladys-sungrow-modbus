@@ -1,169 +1,234 @@
 // -----------------------------------------------------------------------------
-// Dashboard widgets (SDK v0.14+, Gladys 5.1+).
+// The "Sungrow" dashboard widget: the energy flows of the house at a glance.
+// Tiles: solar power, house consumption, battery level, production today.
+// A 24 h chart of the solar power. A status list: inverter state, grid
+// (drawing or feeding in), battery (charging or discharging), grid energy of
+// the day, time of the reading.
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
+// A widget never costs a request to the inverter when the device is created:
+// the content comes from the reading of the last cycle. Tiles and chart are
+// bound to the published features when the device exists in Gladys (the core
+// then animates them live from the states); otherwise the tiles carry the
+// cached values.
 //
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// Budget of the core: 8 components, 6 tiles. This content uses at most
+// 4 tiles + 1 chart + 1 status = 6. The chart and the detail rows each have a
+// setting to hide them.
 // -----------------------------------------------------------------------------
 
 import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
+  WIDGET_CHART_INTERVALS,
+  WIDGET_CHART_TYPES,
   WIDGET_COLORS,
 } from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { WIDGET_MESSAGES, WIDGET_TEXT, formatNumber, localize, stateText } from './i18n.js';
+import { BATTERY_FEATURES, FEATURES, batteryIds, inverterIds } from './devices.js';
+import { FAULT_STATES, PRODUCING_STATES, stateName } from './sungrow.js';
 
-const logger = createLogger({ name: 'widgets' });
+export const WIDGET_KEY = 'sungrow_overview';
+export const WIDGET_TTL_SECONDS = 60;
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
+const STOPPED = new Set(['stop', 'key_stop', 'emergency_stop', 'update_failed', 'uninitialized']);
 
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
-
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
-  },
-};
-
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
+export function messageContent(message) {
+  return {
+    ttl_seconds: WIDGET_TTL_SECONDS,
+    components: [{ type: 'text', variant: 'body', text: message }],
+  };
 }
 
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
-    return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
-    };
+export const notConfiguredContent = () => messageContent(WIDGET_MESSAGES.notConfigured);
+export const noDataContent = () => messageContent(WIDGET_MESSAGES.noData);
+
+/** A widget setting left empty (a widget placed before it existed) means "shown". */
+const shown = (value) => value !== false && value !== 'false';
+
+function clockText(ms, timeZone) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(ms));
+}
+
+/** A tile bound to a feature when Gladys has it, the cached value otherwise. */
+function tile(created, { label, icon, externalId, value, unit }) {
+  if (externalId && created.has(externalId)) {
+    return { type: 'value', label, icon, device_feature: externalId };
   }
-  return { value, color };
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return { type: 'value', label, icon, value, unit };
 }
 
-export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
-      return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
-        components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
-          {
-            type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
-            icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
-          },
-          {
-            type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
-          },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
-          {
-            type: 'status',
-            items: [
-              {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
-              },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
-            ],
-          },
-          // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
-          {
-            type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
-            style: 'secondary',
-            action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
-            },
-          },
-        ],
-      };
-    },
+const watts = (value) =>
+  value === null || value === undefined ? null : Math.max(Math.round(value), 0);
 
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
-      }
-      // Throwing acks the action as failed: the message reaches the user.
-      throw new Error(`Unknown widget action: ${actionKey}`);
-    },
-  },
-};
+function powerText(value, language) {
+  return value >= 1000
+    ? `${formatNumber(value / 1000, value >= 10000 ? 1 : 2, language)} kW`
+    : `${Math.round(value)} W`;
+}
+
+function stateColor(name) {
+  if (FAULT_STATES.has(name)) {
+    return WIDGET_COLORS.DANGER;
+  }
+  if (PRODUCING_STATES.has(name)) {
+    return name === 'running' ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.WARNING;
+  }
+  return STOPPED.has(name) ? WIDGET_COLORS.WARNING : WIDGET_COLORS.NEUTRAL;
+}
 
 /**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
+ * @param {object} input
+ * @param {object} input.gladys only for the external ids
+ * @param {object} input.layout
+ * @param {object} input.reading the last reading
+ * @param {boolean} input.reachable whether the last read succeeded
+ * @param {Set<string>} input.created feature external ids of the devices in Gladys
+ * @param {object} input.config
+ * @param {object} [input.settings] the widget settings
+ * @param {string} [input.timeZone]
  */
-export function refreshWidgets(gladys) {
-  for (const key of Object.keys(WIDGETS)) {
-    gladys.requestWidgetRefresh(key);
+export function buildContent({
+  gladys,
+  layout,
+  reading,
+  reachable,
+  created,
+  config,
+  settings = {},
+  timeZone,
+}) {
+  const ids = inverterIds(gladys, layout, config);
+  const battery = batteryIds(gladys, layout, config);
+  const F = FEATURES;
+
+  const tiles = [
+    tile(created, {
+      label: WIDGET_TEXT.pv,
+      icon: 'sun',
+      externalId: ids.feature(F.pvPower),
+      value: watts(reading.pvPower),
+      unit: 'W',
+    }),
+  ];
+  if (layout.has.grid) {
+    tiles.push(
+      tile(created, {
+        label: WIDGET_TEXT.house,
+        icon: 'home',
+        externalId: ids.feature(F.housePower),
+        value: watts(reading.houseW),
+        unit: 'W',
+      }),
+    );
   }
+  if (layout.has.battery) {
+    const level = reading.battery?.level;
+    tiles.push(
+      tile(created, {
+        label: WIDGET_TEXT.battery,
+        icon: 'battery-charging',
+        externalId: battery.feature(BATTERY_FEATURES.level),
+        value: level === null || level === undefined ? null : Math.round(level),
+        unit: '%',
+      }),
+    );
+  }
+  tiles.push(
+    tile(created, {
+      label: WIDGET_TEXT.today,
+      icon: 'sunrise',
+      externalId: ids.feature(F.productionToday),
+      value:
+        reading.todayKwh === null
+          ? null
+          : localize((language) => formatNumber(reading.todayKwh, 1, language)),
+      unit: 'kWh',
+    }),
+  );
+  const components = tiles.filter(Boolean);
+
+  if (shown(settings.show_chart) && created.has(ids.feature(F.pvPower))) {
+    components.push({
+      type: 'chart',
+      title: WIDGET_TEXT.chartTitle,
+      device_features: [ids.feature(F.pvPower)],
+      interval: WIDGET_CHART_INTERVALS.LAST_DAY,
+      chart_type: WIDGET_CHART_TYPES.AREA,
+    });
+  }
+
+  components.push({
+    type: 'status',
+    items: statusItems({ layout, reading, reachable, settings, timeZone }),
+  });
+  return { ttl_seconds: WIDGET_TTL_SECONDS, components };
+}
+
+function statusItems({ layout, reading, reachable, settings, timeZone }) {
+  const items = [];
+  const name = stateName(reading.state);
+  if (!reachable) {
+    items.push({
+      label: WIDGET_TEXT.state,
+      value: WIDGET_TEXT.unreachable,
+      icon: 'wifi-off',
+      color: WIDGET_COLORS.DANGER,
+    });
+  } else if (reading.state !== null) {
+    items.push({
+      label: WIDGET_TEXT.state,
+      value: stateText(name, reading.state),
+      icon: FAULT_STATES.has(name) ? 'alert-triangle' : 'cpu',
+      color: stateColor(name),
+    });
+  }
+  if (layout.has.grid && reading.gridImportW !== null) {
+    const importing = reading.gridImportW > 0;
+    const power = importing ? reading.gridImportW : reading.gridExportW;
+    items.push({
+      label: WIDGET_TEXT.grid,
+      value: localize((language) => {
+        const verb = importing ? WIDGET_TEXT.importing : WIDGET_TEXT.exporting;
+        return `${verb[language]} ${powerText(power, language)}`;
+      }),
+      icon: importing ? 'arrow-down-circle' : 'arrow-up-circle',
+      color: importing ? WIDGET_COLORS.WARNING : WIDGET_COLORS.SUCCESS,
+    });
+  }
+  const b = reading.battery;
+  if (layout.has.battery && b && b.chargeW !== null && b.dischargeW !== null) {
+    const text =
+      b.chargeW > 0
+        ? (language) => `${WIDGET_TEXT.charging[language]} ${powerText(b.chargeW, language)}`
+        : b.dischargeW > 0
+          ? (language) =>
+              `${WIDGET_TEXT.discharging[language]} ${powerText(b.dischargeW, language)}`
+          : (language) => WIDGET_TEXT.idle[language];
+    items.push({ label: WIDGET_TEXT.battery, value: localize(text), icon: 'battery' });
+  }
+  if (
+    shown(settings.show_details) &&
+    layout.has.grid &&
+    reading.importTodayKwh !== null &&
+    reading.exportTodayKwh !== null
+  ) {
+    items.push({
+      label: WIDGET_TEXT.energyToday,
+      value: localize(
+        (language) =>
+          `↓ ${formatNumber(reading.importTodayKwh, 1, language)} · ↑ ${formatNumber(reading.exportTodayKwh, 1, language)} kWh`,
+      ),
+      icon: 'activity',
+    });
+  }
+  return [
+    ...items,
+    { label: WIDGET_TEXT.updated, value: clockText(reading.fetchedAt, timeZone), icon: 'clock' },
+  ];
 }

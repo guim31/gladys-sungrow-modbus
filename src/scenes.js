@@ -1,41 +1,63 @@
 // -----------------------------------------------------------------------------
-// Scene actions (SDK v0.14+, Gladys 5.1+).
+// Scene action `read_inverter`: read the inverter now and hand its values to
+// the next actions of the scene ({{...pv_power}}, {{...production_today}},
+// {{...battery_level}}...), e.g. for a daily energy message at sunset. The
+// device states hold the same values, but a scene cannot put the day's grid
+// import or export in a message (they are not features), nor be sure a state
+// is fresh: this action can.
 //
-// A scene action is an OPERATION a scene author places in a scene, with
-// parameters and a result: "identify this device", "take a snapshot", "clean
-// these rooms". Each one is declared in the manifest `scene_actions` field
-// (key, label, `fields` in the config_schema grammar, scalar `outputs`) and
-// handled here, keyed by that same `key`; index.js registers every entry with
-// `gladys.onSceneAction(key, ...)`.
-//
-// Scene TRIGGERS are the other direction ("this happened"): they are fired by
-// the device that observes the event, see src/devices/motionSensor.js.
-//
-// The rules that matter:
-//   - `fields` arrive RESOLVED: scene variables substituted, defaults applied,
-//     validated by the core; a `"source": "devices"` field is the chosen
-//     device external_id;
-//   - resolve an object of the declared `outputs` (scalars only), readable by
-//     the following actions of the scene, or `undefined` for none. Keys not
-//     declared in the manifest are dropped by the core;
-//   - throwing fails THIS action only: the scene logs it and continues. A
-//     scene action is never a condition: return an output and let the scene
-//     author gate on it;
-//   - never fire a scene event as a consequence of a received action: a scene
-//     bound to that event would loop through the integration.
+// A reading younger than 10 s is reused (no second request). Every failure
+// throws an ActionFailure, shown in red by Gladys.
 // -----------------------------------------------------------------------------
 
-import { createLogger } from '@gladysassistant/integration-sdk';
-import { signalDevice } from './devices/index.js';
+import { ActionFailure, SCENE_ERRORS, pick, stateText } from './i18n.js';
+import { PRODUCING_STATES, stateName } from './sungrow.js';
 
-const logger = createLogger({ name: 'scenes' });
+export const SCENE_ACTIONS_KEYS = { readInverter: 'read_inverter' };
+export const FRESH_MS = 10 * 1000;
 
-export const SCENE_ACTIONS = {
-  // The ack is awaited under the action's `timeout_seconds` (15 s in the
-  // manifest), counted from the moment the scene reaches the action.
-  async identify_device(gladys, { fields, config }) {
-    logger.info(`Scene action identify_device <- ${fields.device}`);
-    const signalled = await signalDevice(gladys, fields.device, config);
-    return { signalled };
-  },
-};
+const watts = (value) => (value === null || value === undefined ? null : Math.round(value));
+const kwh = (value) => (value === null || value === undefined ? null : Math.round(value * 10) / 10);
+
+/**
+ * @param {object} options
+ * @param {() => object} options.config
+ * @param {() => object} options.inverter the app's inverter access: { configured(), externalId(), fresh(maxAgeMs) }
+ */
+export function createSceneActions({ config, inverter }) {
+  return {
+    async [SCENE_ACTIONS_KEYS.readInverter](fields = {}) {
+      const { language } = config();
+      const access = inverter();
+      if (!access.configured()) {
+        throw new ActionFailure(SCENE_ERRORS.notConfigured);
+      }
+      const externalId = access.externalId();
+      if (fields.device && externalId && fields.device !== externalId) {
+        throw new ActionFailure(SCENE_ERRORS.unknownDevice);
+      }
+      // Throws an ActionFailure with the reason when the inverter does not answer.
+      const reading = await access.fresh(FRESH_MS);
+      const name = stateName(reading.state);
+      const battery = reading.battery;
+      return {
+        pv_power: watts(reading.pvPower),
+        production_today: kwh(reading.todayKwh),
+        production_total: kwh(reading.totalKwh),
+        grid_import_power: watts(reading.gridImportW),
+        grid_export_power: watts(reading.gridExportW),
+        grid_import_today: kwh(reading.importTodayKwh),
+        grid_export_today: kwh(reading.exportTodayKwh),
+        house_power: watts(reading.houseW),
+        battery_level: battery?.level ?? null,
+        battery_power: battery
+          ? battery.chargeW === null || battery.dischargeW === null
+            ? null
+            : battery.chargeW - battery.dischargeW
+          : null,
+        state: reading.state === null ? '' : pick(stateText(name, reading.state), language),
+        producing: PRODUCING_STATES.has(name) && (reading.pvPower ?? 0) > 0,
+      };
+    },
+  };
+}

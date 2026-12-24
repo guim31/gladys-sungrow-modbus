@@ -286,6 +286,8 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Un SG en veille garde la température à 0 : 0,0 °C sans puissance PV = pas de lecture.
 - **Compteurs cumulés** : 0 n'est jamais publié, et une valeur plus basse que la précédente est sautée
   (garde en mémoire dans `app.js`).
+- Simulateur pymodbus 3.8 (vérification en conteneur) : un unit id inconnu reçoit **0x80 / 0x0B** (code de
+  fonction générique), pas 0x84 / 0x0B ; le client prend donc toute réponse au bit 0x80 pour une exception.
 - Un Sungrow accepte très peu de clients Modbus et met ~90 s à s'en remettre : une seule connexion gardée
   ouverte, 10 s au plus vite. Mauvais unit id : exception 11 ou code de type nul → message dédié.
 - Santé de la batterie en `maintenance/life-remaining` (pas de type « SOH » dans Gladys) ; grid-sensor,

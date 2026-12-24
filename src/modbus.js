@@ -93,7 +93,9 @@ export function readRequest(address, count, functionCode = READ_INPUT_REGISTERS)
  * @throws {ModbusException} on an exception response
  */
 export function parseReadResponse(response, count, functionCode = READ_INPUT_REGISTERS) {
-  if (response.length >= 2 && response[0] === (functionCode | 0x80)) {
+  // Any exception, even under another function code: pymodbus answers an
+  // unknown unit id with 0x80 / 0x0B, not 0x84 / 0x0B.
+  if (response.length >= 2 && (response[0] & 0x80) !== 0) {
     throw new ModbusException(response[1]);
   }
   if (response.length < 2 || response[0] !== functionCode) {

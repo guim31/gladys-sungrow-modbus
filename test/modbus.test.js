@@ -16,6 +16,7 @@ import {
   ModbusException,
   decodeTcp,
   encodeTcp,
+  parseReadResponse,
   readRequest,
 } from '../src/modbus.js';
 import { closedPort, createFakeModbusServer } from './helpers/fakeModbus.js';
@@ -32,6 +33,18 @@ async function sungrowServer(options = {}) {
 
 const clientOf = (server, options = {}) =>
   new ModbusClient({ host: server.host, port: server.port, unitId: 1, timeoutMs: 300, ...options });
+
+test('an exception under another function code is still an exception (pymodbus: 0x80 / 0x0B)', () => {
+  assert.throws(
+    () => parseReadResponse(Buffer.from([0x80, 0x0b]), 1),
+    (err) => err instanceof ModbusException && err.code === 11,
+  );
+  assert.throws(
+    () => parseReadResponse(Buffer.from([0x84, 0x02]), 1),
+    (err) => err instanceof ModbusException && err.code === 2,
+  );
+  assert.deepEqual(parseReadResponse(Buffer.from([4, 2, 0x0e, 0x25]), 1), [0x0e25]);
+});
 
 test('frames: request PDU, MBAP header, decoding in pieces', () => {
   assert.deepEqual([...readRequest(4999, 2)], [4, 0x13, 0x87, 0, 2]);

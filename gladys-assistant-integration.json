@@ -1,177 +1,609 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Sungrow (Modbus)",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Sungrow SH hybrid and SG inverters, locally over Modbus TCP: solar, grid, house, battery.",
+    "fr": "Onduleurs Sungrow SH et SG en local (Modbus TCP) : production, réseau, maison, batterie.",
+    "de": "Sungrow-Wechselrichter SH und SG lokal per Modbus TCP: Solar, Netz, Haus, Batterie.",
+    "es": "Inversores Sungrow SH y SG en local (Modbus TCP): producción, red, casa, batería."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
-  "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "docker_image": "ghcr.io/guim31/gladys-sungrow-modbus:1.0.0",
+  "gladys_version": ">=5.2.0",
+  "cover_image": "https://raw.githubusercontent.com/guim31/gladys-sungrow-modbus/main/cover.png",
+  "categories": ["energy"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Connect your Sungrow inverter",
+        "fr": "Connecter votre onduleur Sungrow",
+        "de": "Deinen Sungrow-Wechselrichter verbinden",
+        "es": "Conectar su inversor Sungrow"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Gladys reads the inverter on your local network over Modbus TCP, without the iSolarCloud cloud: through its WiNet-S (or WiNet-S2) dongle, or the LAN port of the inverter. Enter the IP address of the dongle below, save, and open the Discover tab. Read only: Gladys changes no setting. A Sungrow takes very few Modbus clients at once: stop any other one.",
+        "fr": "Gladys lit l'onduleur sur votre réseau local en Modbus TCP, sans le cloud iSolarCloud : par son dongle WiNet-S (ou WiNet-S2), ou par le port LAN de l'onduleur. Saisissez l'adresse IP du dongle ci-dessous, enregistrez et ouvrez l'onglet Découverte. Lecture seule : Gladys ne change aucun réglage. Un Sungrow accepte très peu de clients Modbus à la fois : arrêtez tout autre.",
+        "de": "Gladys liest den Wechselrichter in deinem lokalen Netz per Modbus TCP, ohne die iSolarCloud: über seinen WiNet-S-Dongle (oder WiNet-S2) oder den LAN-Port des Wechselrichters. Gib unten die IP-Adresse des Dongles ein, speichere und öffne den Tab „Entdecken“. Nur lesend: Gladys ändert keine Einstellung. Ein Sungrow nimmt nur sehr wenige Modbus-Clients gleichzeitig an: Beende jeden anderen.",
+        "es": "Gladys lee el inversor en su red local por Modbus TCP, sin la nube iSolarCloud: a través de su dongle WiNet-S (o WiNet-S2), o del puerto LAN del inversor. Introduzca abajo la dirección IP del dongle, guarde y abra la pestaña Descubrir. Solo lectura: Gladys no cambia ningún ajuste. Un Sungrow acepta muy pocos clientes Modbus a la vez: detenga cualquier otro."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://github.com/guim31/gladys-sungrow-modbus#readme",
+          "label": {
+            "en": "Documentation and supported models",
+            "fr": "Documentation et modèles pris en charge",
+            "de": "Dokumentation und unterstützte Modelle",
+            "es": "Documentación y modelos compatibles"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "host",
+      "type": "string",
+      "label": {
+        "en": "IP address",
+        "fr": "Adresse IP",
+        "de": "IP-Adresse",
+        "es": "Dirección IP"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "description": {
+        "en": "Of the WiNet-S dongle (shown in your router or in the iSolarCloud app), or of the inverter. A fixed address is best.",
+        "fr": "Du dongle WiNet-S (visible dans votre box ou dans l'application iSolarCloud), ou de l'onduleur. Une adresse fixe est préférable.",
+        "de": "Des WiNet-S-Dongles (in deinem Router oder in der iSolarCloud-App zu sehen) oder des Wechselrichters. Am besten eine feste Adresse.",
+        "es": "Del dongle WiNet-S (visible en su router o en la aplicación iSolarCloud), o del inversor. Mejor una dirección fija."
+      },
+      "placeholder": {
+        "en": "e.g. 192.0.2.30",
+        "fr": "ex. 192.0.2.30",
+        "de": "z. B. 192.0.2.30",
+        "es": "p. ej. 192.0.2.30"
+      },
+      "required": true
     },
     {
-      "key": "longitude",
+      "key": "port",
       "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "label": {
+        "en": "Modbus TCP port",
+        "fr": "Port Modbus TCP",
+        "de": "Modbus-TCP-Port",
+        "es": "Puerto Modbus TCP"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "description": {
+        "en": "502 on the WiNet-S and on the inverter.",
+        "fr": "502 sur le WiNet-S et sur l'onduleur.",
+        "de": "502 beim WiNet-S und beim Wechselrichter.",
+        "es": "502 en el WiNet-S y en el inversor."
+      },
       "required": false,
-      "default": "celsius",
+      "default": 502,
+      "min": 1,
+      "max": 65535
+    },
+    {
+      "key": "unit_id",
+      "type": "number",
+      "label": {
+        "en": "Unit id",
+        "fr": "Identifiant d'esclave (unit id)",
+        "de": "Unit-ID",
+        "es": "Identificador de unidad"
+      },
+      "description": {
+        "en": "1 by default. Change it only if your installer set another one (several inverters on one dongle).",
+        "fr": "1 par défaut. À changer seulement si votre installateur en a réglé un autre (plusieurs onduleurs sur un dongle).",
+        "de": "Standardmäßig 1. Nur ändern, wenn dein Installateur eine andere eingestellt hat (mehrere Wechselrichter an einem Dongle).",
+        "es": "1 por defecto. Cámbielo solo si su instalador configuró otro (varios inversores en un dongle)."
+      },
+      "required": false,
+      "default": 1,
+      "min": 1,
+      "max": 247
+    },
+    {
+      "key": "poll_interval",
+      "type": "select",
+      "label": {
+        "en": "Refresh interval",
+        "fr": "Intervalle de rafraîchissement",
+        "de": "Aktualisierungsintervall",
+        "es": "Intervalo de actualización"
+      },
+      "description": {
+        "en": "How often the inverter is read: two or three short Modbus requests each time.",
+        "fr": "Fréquence de lecture de l'onduleur : deux ou trois courtes requêtes Modbus à chaque fois.",
+        "de": "Wie oft der Wechselrichter gelesen wird: jeweils zwei oder drei kurze Modbus-Anfragen.",
+        "es": "Frecuencia de lectura del inversor: dos o tres peticiones Modbus cortas cada vez."
+      },
+      "required": false,
+      "default": "30",
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "10",
+          "label": {
+            "en": "10 seconds",
+            "fr": "10 secondes",
+            "de": "10 Sekunden",
+            "es": "10 segundos"
+          }
+        },
+        {
+          "value": "15",
+          "label": {
+            "en": "15 seconds",
+            "fr": "15 secondes",
+            "de": "15 Sekunden",
+            "es": "15 segundos"
+          }
+        },
+        {
+          "value": "30",
+          "label": {
+            "en": "30 seconds",
+            "fr": "30 secondes",
+            "de": "30 Sekunden",
+            "es": "30 segundos"
+          }
+        },
+        {
+          "value": "60",
+          "label": {
+            "en": "1 minute",
+            "fr": "1 minute",
+            "de": "1 Minute",
+            "es": "1 minuto"
+          }
+        },
+        {
+          "value": "120",
+          "label": {
+            "en": "2 minutes",
+            "fr": "2 minutes",
+            "de": "2 Minuten",
+            "es": "2 minutos"
+          }
+        },
+        {
+          "value": "300",
+          "label": {
+            "en": "5 minutes",
+            "fr": "5 minutes",
+            "de": "5 Minuten",
+            "es": "5 minutos"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of the device texts",
+        "fr": "Langue des textes des appareils",
+        "de": "Sprache der Gerätetexte",
+        "es": "Idioma de los textos de los dispositivos"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "Names given to the new devices and their features, and the inverter state texts.",
+        "fr": "Noms donnés aux nouveaux appareils et à leurs fonctionnalités, et textes d'état de l'onduleur.",
+        "de": "Namen der neuen Geräte und ihrer Funktionen sowie Statustexte des Wechselrichters.",
+        "es": "Nombres de los nuevos dispositivos y de sus funciones, y textos de estado del inversor."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": "fr",
+      "options": [
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français",
+            "de": "Französisch",
+            "es": "Francés"
+          }
+        },
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais",
+            "de": "Englisch",
+            "es": "Inglés"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand",
+            "de": "Deutsch",
+            "es": "Alemán"
+          }
+        },
+        {
+          "value": "es",
+          "label": {
+            "en": "Spanish",
+            "fr": "Espagnol",
+            "de": "Spanisch",
+            "es": "Español"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
       "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "inverter_fault",
+      "label": {
+        "en": "Sungrow inverter goes into fault",
+        "fr": "L'onduleur Sungrow passe en défaut",
+        "de": "Sungrow-Wechselrichter geht in Störung",
+        "es": "El inversor Sungrow entra en fallo"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "The inverter enters the fault or communication fault state.",
+        "fr": "L'onduleur passe à l'état défaut ou défaut de communication.",
+        "de": "Der Wechselrichter wechselt in den Zustand Störung oder Kommunikationsstörung.",
+        "es": "El inversor pasa al estado de fallo o de fallo de comunicación."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
+          "label": {
+            "en": "Inverter",
+            "fr": "Onduleur",
+            "de": "Wechselrichter",
+            "es": "Inversor"
+          },
+          "required": false
         },
         {
-          "key": "target",
+          "key": "event",
           "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
+          "label": {
+            "en": "Faults",
+            "fr": "Défauts",
+            "de": "Störungen",
+            "es": "Fallos"
+          },
+          "description": {
+            "en": "Empty: every fault.",
+            "fr": "Vide : tous les défauts.",
+            "de": "Leer: alle Störungen.",
+            "es": "Vacío: todos los fallos."
+          },
           "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+            {
+              "value": "fault",
+              "label": {
+                "en": "Fault",
+                "fr": "Défaut",
+                "de": "Störung",
+                "es": "Fallo"
+              }
+            },
+            {
+              "value": "communication_fault",
+              "label": {
+                "en": "Communication fault",
+                "fr": "Défaut de communication",
+                "de": "Kommunikationsstörung",
+                "es": "Fallo de comunicación"
+              }
+            }
+          ],
+          "required": false
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "event",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Fault key",
+            "fr": "Clé du défaut",
+            "de": "Störungs-Schlüssel",
+            "es": "Clave del fallo"
+          }
+        },
+        {
+          "key": "description",
+          "type": "string",
+          "label": {
+            "en": "Fault description",
+            "fr": "Description du défaut",
+            "de": "Störungsbeschreibung",
+            "es": "Descripción del fallo"
+          }
+        }
+      ]
+    },
+    {
+      "key": "inverter_unreachable",
+      "label": {
+        "en": "Sungrow inverter stops answering",
+        "fr": "L'onduleur Sungrow ne répond plus",
+        "de": "Sungrow-Wechselrichter antwortet nicht mehr",
+        "es": "El inversor Sungrow deja de responder"
+      },
+      "description": {
+        "en": "Three reads in a row failed. The dongle stays reachable at night: this is the network, the dongle or another Modbus client.",
+        "fr": "Trois lectures de suite ont échoué. Le dongle reste joignable la nuit : c'est le réseau, le dongle ou un autre client Modbus.",
+        "de": "Drei Lesevorgänge in Folge sind fehlgeschlagen. Der Dongle bleibt nachts erreichbar: Netz, Dongle oder ein anderer Modbus-Client.",
+        "es": "Tres lecturas seguidas fallaron. El dongle sigue accesible de noche: es la red, el dongle u otro cliente Modbus."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Inverter",
+            "fr": "Onduleur",
+            "de": "Wechselrichter",
+            "es": "Inversor"
+          },
+          "required": false
+        }
+      ],
+      "variables": [
+        {
+          "key": "reason",
+          "type": "string",
+          "label": {
+            "en": "Reason",
+            "fr": "Raison",
+            "de": "Grund",
+            "es": "Motivo"
+          }
+        }
+      ]
+    },
+    {
+      "key": "inverter_reachable",
+      "label": {
+        "en": "Sungrow inverter answers again",
+        "fr": "L'onduleur Sungrow répond à nouveau",
+        "de": "Sungrow-Wechselrichter antwortet wieder",
+        "es": "El inversor Sungrow responde de nuevo"
+      },
+      "description": {
+        "en": "The inverter answers again after it stopped answering.",
+        "fr": "L'onduleur répond à nouveau après avoir cessé de répondre.",
+        "de": "Der Wechselrichter antwortet wieder, nachdem er nicht mehr geantwortet hatte.",
+        "es": "El inversor responde de nuevo después de haber dejado de responder."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Inverter",
+            "fr": "Onduleur",
+            "de": "Wechselrichter",
+            "es": "Inversor"
+          },
+          "required": false
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "read_inverter",
+      "label": {
+        "en": "Read the Sungrow inverter",
+        "fr": "Lire l'onduleur Sungrow",
+        "de": "Sungrow-Wechselrichter lesen",
+        "es": "Leer el inversor Sungrow"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Reads the inverter now and gives solar power, today's production, grid, house and battery to the next actions.",
+        "fr": "Lit l'onduleur maintenant et donne production, réseau, maison et batterie aux actions suivantes.",
+        "de": "Liest den Wechselrichter jetzt und gibt Solarleistung, Produktion, Netz, Haus und Batterie an die nächsten Aktionen.",
+        "es": "Lee el inversor ahora y pasa la potencia solar, la producción, la red, la casa y la batería a las acciones siguientes."
+      },
+      "timeout_seconds": 30,
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Inverter",
+            "fr": "Onduleur",
+            "de": "Wechselrichter",
+            "es": "Inversor"
+          },
           "required": true
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "pv_power",
+          "type": "number",
+          "label": {
+            "en": "PV power (W)",
+            "fr": "Puissance photovoltaïque (W)",
+            "de": "PV-Leistung (W)",
+            "es": "Potencia fotovoltaica (W)"
+          }
+        },
+        {
+          "key": "production_today",
+          "type": "number",
+          "label": {
+            "en": "Production today (kWh)",
+            "fr": "Production du jour (kWh)",
+            "de": "Produktion heute (kWh)",
+            "es": "Producción de hoy (kWh)"
+          }
+        },
+        {
+          "key": "production_total",
+          "type": "number",
+          "label": {
+            "en": "Total production (kWh)",
+            "fr": "Production totale (kWh)",
+            "de": "Gesamtproduktion (kWh)",
+            "es": "Producción total (kWh)"
+          }
+        },
+        {
+          "key": "grid_import_power",
+          "type": "number",
+          "label": {
+            "en": "Power drawn from the grid (W)",
+            "fr": "Puissance soutirée (W)",
+            "de": "Netzbezug (W)",
+            "es": "Potencia tomada de la red (W)"
+          }
+        },
+        {
+          "key": "grid_export_power",
+          "type": "number",
+          "label": {
+            "en": "Power fed into the grid (W)",
+            "fr": "Puissance injectée (W)",
+            "de": "Netzeinspeisung (W)",
+            "es": "Potencia inyectada (W)"
+          }
+        },
+        {
+          "key": "grid_import_today",
+          "type": "number",
+          "label": {
+            "en": "Drawn from the grid today (kWh)",
+            "fr": "Soutiré aujourd'hui (kWh)",
+            "de": "Heute aus dem Netz (kWh)",
+            "es": "Tomado de la red hoy (kWh)"
+          }
+        },
+        {
+          "key": "grid_export_today",
+          "type": "number",
+          "label": {
+            "en": "Fed into the grid today (kWh)",
+            "fr": "Injecté aujourd'hui (kWh)",
+            "de": "Heute eingespeist (kWh)",
+            "es": "Inyectado hoy (kWh)"
+          }
+        },
+        {
+          "key": "house_power",
+          "type": "number",
+          "label": {
+            "en": "House consumption (W)",
+            "fr": "Consommation de la maison (W)",
+            "de": "Hausverbrauch (W)",
+            "es": "Consumo de la casa (W)"
+          }
+        },
+        {
+          "key": "battery_level",
+          "type": "number",
+          "label": {
+            "en": "Battery level (%)",
+            "fr": "Charge de la batterie (%)",
+            "de": "Batterieladestand (%)",
+            "es": "Nivel de la batería (%)"
+          }
+        },
+        {
+          "key": "battery_power",
+          "type": "number",
+          "label": {
+            "en": "Battery power (W, + charging)",
+            "fr": "Puissance batterie (W, + en charge)",
+            "de": "Batterieleistung (W, + Laden)",
+            "es": "Potencia batería (W, + cargando)"
+          }
+        },
+        {
+          "key": "state",
+          "type": "string",
+          "label": {
+            "en": "Inverter state",
+            "fr": "État de l'onduleur",
+            "de": "Wechselrichter-Status",
+            "es": "Estado del inversor"
+          }
+        },
+        {
+          "key": "producing",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "label": {
+            "en": "Producing",
+            "fr": "En production",
+            "de": "Produziert",
+            "es": "Produciendo"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "sungrow_overview",
+      "label": {
+        "en": "Sungrow energy",
+        "fr": "Énergie Sungrow",
+        "de": "Sungrow Energie",
+        "es": "Energía Sungrow"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Solar, house, battery and grid at a glance, today's production, 24 h solar chart, state.",
+        "fr": "Solaire, maison, batterie et réseau d'un coup d'œil, production du jour, courbe 24 h, état.",
+        "de": "Solar, Haus, Batterie und Netz auf einen Blick, heutige Produktion, 24-h-Kurve, Status.",
+        "es": "Solar, casa, batería y red de un vistazo, producción de hoy, curva de 24 h, estado."
+      },
+      "icon": "sun",
+      "settings": [
+        {
+          "key": "show_chart",
+          "type": "boolean",
+          "label": {
+            "en": "Show the 24 h chart",
+            "fr": "Afficher la courbe 24 h",
+            "de": "24-h-Kurve anzeigen",
+            "es": "Mostrar la curva de 24 h"
+          },
+          "required": false,
+          "default": true
+        },
+        {
+          "key": "show_details",
+          "type": "boolean",
+          "label": {
+            "en": "Show the grid energy of the day",
+            "fr": "Afficher l'énergie réseau du jour",
+            "de": "Netzenergie des Tages anzeigen",
+            "es": "Mostrar la energía de red del día"
+          },
+          "required": false,
+          "default": true
+        }
+      ]
     }
   ]
 }
